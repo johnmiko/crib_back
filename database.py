@@ -1,4 +1,5 @@
 """Database configuration and models for Crib statistics."""
+import logging
 import os
 from typing import Optional
 from sqlalchemy import create_engine, DateTime, func, inspect, text
@@ -6,6 +7,8 @@ from sqlalchemy.orm import sessionmaker, Session, declarative_base, Mapped, mapp
 from datetime import datetime
 
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()  # Load .env file
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -62,11 +65,28 @@ class GameResult(Base):
 
 
 def init_db():
-    """Initialize database tables."""
-    if engine:
+    """Initialize database tables.
+
+    If the database is configured but unreachable (e.g. the hosted Postgres is shut
+    down), log a warning and run without a database instead of failing startup.
+    Games still work; stats and sign-in data are simply not saved.
+    """
+    global engine, SessionLocal
+    if engine is None:
+        logger.info("No DATABASE_URL set; running without a database (stats will not be saved).")
+        return
+    try:
         Base.metadata.create_all(bind=engine)
-        _ensure_users_columns()
-        _ensure_game_results_columns()
+    except Exception as e:
+        logger.warning(
+            "Could not connect to the database; running without it (stats will not be saved). Error: %s", e
+        )
+        engine.dispose()
+        engine = None
+        SessionLocal = None
+        return
+    _ensure_users_columns()
+    _ensure_game_results_columns()
 
 
 def _ensure_users_columns():

@@ -2,6 +2,24 @@
 
 A cribbage game implementation in Python.
 
+## Run locally (no Railway needed)
+
+The database is optional. With no `DATABASE_URL` in `.env` (or an unreachable one), the server logs a warning and runs without it: games work, stats and sign-in data just aren't saved.
+
+Backend (from `crib_back`):
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app:app --reload --port 8001
+```
+
+Frontend (from `crib_front`, in a second terminal):
+
+```powershell
+npm run dev
+```
+
+Then open http://localhost:8080. In dev mode the frontend talks to `http://localhost:8001` (override with `VITE_API_URL` in `crib_front/.env`). Google sign-in shows errors locally; play as Anonymous.
+
 Below is a high-level discussion of the major components.
 
 ### CribbageGame ###
