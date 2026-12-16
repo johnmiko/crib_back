@@ -201,8 +201,9 @@ def _get_table_value(table: List[Dict], start_idx: int = 0) -> int:
 class ResumableRound:
     """Wrapper around CribbageRound that can be paused and resumed."""
     
-    def __init__(self, game, dealer):
+    def __init__(self, game, dealer, game_id: str = "unknown"):
         self.round = CribbageRound(game=game, dealer=dealer)
+        self.game_id = game_id
         # Patch the get_table_value method to handle dict entries
         self.round.get_table_value = lambda start_idx: _get_table_value(self.round.table, start_idx)
         self.phase = 'start'
@@ -219,6 +220,9 @@ class ResumableRound:
         self.win_reason: Optional[str] = None  # Track how the game was won
         self.history = RoundHistory()
         self.hands_were_scored = False  # Track if we actually scored hands (vs skipping due to pegging win)
+
+    def _log(self, message: str) -> str:
+        return f"[GAME {self.game_id}] {message}"
         
     def run(self):
         """Run the round until completion or until player input needed."""
@@ -243,18 +247,18 @@ class ResumableRound:
         
         if self.phase == 'crib':
             r.setup_crib_phase()
-            logger.info(f"[CRIB] Starter card: {r.starter}, Dealer: {r.dealer.name}")
+            logger.info(self._log(f"[CRIB] Starter card: {r.starter}, Dealer: {r.dealer.name}"))
             # Check for heels (nibs)
             winner = r.setup_starter_scoring()
             if winner is not None:
                 self.game_winner = winner
                 self.win_reason = f"{winner.name} won with nibs (Jack as starter card)!"
-                logger.info(f"[GAME OVER] {self.win_reason}")
+                logger.info(self._log(f"[GAME OVER] {self.win_reason}"))
                 self.phase = 'complete'
                 return
             self.active_players = [r.nondealer, r.dealer]
             self.phase = 'play'
-            logger.info(f"[PLAY PHASE] Starting pegging. {r.nondealer.name} leads.")
+            logger.info(self._log(f"[PLAY PHASE] Starting pegging. {r.nondealer.name} leads."))
         
         if self.phase == 'play':
             # Initialize active_players only on first entry to play phase
@@ -330,7 +334,7 @@ class ResumableRound:
                         else:
                             current_value = _get_table_value(r.table, self.sequence_start_idx)
                             new_value = current_value + card.get_value()
-                            logger.info(f"[PLAY] {p.name} plays {card} (table: {current_value} -> {new_value})")
+                            logger.info(self._log(f"[PLAY] {p.name} plays {card} (table: {current_value} -> {new_value})"))
                             r.table.append({'player': p, 'card': card})
                             if r.play_record is not None:
                                 r.play_record.append(
@@ -361,7 +365,7 @@ class ResumableRound:
                                         )
                                     )
                                 scores = r.game.board.get_scores()
-                                logger.info(f"[SCORE] {p.name} scores 2 for reaching 31. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                                logger.info(self._log(f"[SCORE] {p.name} scores 2 for reaching 31. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
                                 r.hands[p.name].remove(card)
                                 r.most_recent_player = p
                                 # Clear go state and start a fresh sequence immediately.
@@ -370,7 +374,7 @@ class ResumableRound:
                                 if winner is not None:
                                     self.game_winner = winner
                                     self.win_reason = f"{winner.name} won by pegging (31)!"
-                                    logger.info(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                                    logger.info(self._log(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
                                     break
                                 continue
                             r.hands[p.name].remove(card)
@@ -396,26 +400,26 @@ class ResumableRound:
                                         )
                                     )
                                 scores = r.game.board.get_scores()
-                                logger.info(f"[SCORE] {p.name} scores {score} points: {description}. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                                logger.info(self._log(f"[SCORE] {p.name} scores {score} points: {description}. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
                                 if winner is not None:
                                     self.game_winner = winner
                                     self.win_reason = f"{winner.name} won by pegging ({description})!"
-                                    logger.info(f"[GAME OVER] {self.win_reason} Final score: {r.game.board.get_scores()}")
+                                    logger.info(self._log(f"[GAME OVER] {self.win_reason} Final score: {r.game.board.get_scores()}"))
                                     break
                         
                         # Check if both players have said go
                         if self.game_winner is None:
                             if len(self.players_said_go) == 2:
-                                logger.info("[GO] All players have said go. Awarding 1 point to last player.")
+                                logger.info(self._log("[GO] All players have said go. Awarding 1 point to last player."))
                                 # Note: second parameter is table cards (list), not count (misleading param name in engine)
                                 # go_or_31_reached returns a list and sets self.game_winner if someone wins
                                 r.go_or_31_reached(self.players_said_go, [move['card'] for move in r.table[self.sequence_start_idx:]])
                                 scores = r.game.board.get_scores()
-                                logger.info(f"[GO] After awarding go point. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                                logger.info(self._log(f"[GO] After awarding go point. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
                                 if r.game_winner is not None:
                                     self.game_winner = r.game_winner
                                     self.win_reason = f"{r.game_winner.name} won by go!"
-                                    logger.info(f"[GAME OVER] {self.win_reason} Final score: {r.game.board.get_scores()}")
+                                    logger.info(self._log(f"[GAME OVER] {self.win_reason} Final score: {r.game.board.get_scores()}"))
                                     break
                                 # After go: player who said go FIRST leads next sequence                                
                                 self.players_said_go = []
@@ -427,7 +431,7 @@ class ResumableRound:
                             if not any_player_has_at_least_1_card:                            
                                 r.game.board.peg(p, 1)
                                 scores = r.game.board.get_scores()
-                                logger.info(f"[SCORE] {p.name} scores 1 for last card. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")                  
+                                logger.info(self._log(f"[SCORE] {p.name} scores 1 for last card. Scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))                  
                                 self.history.score_after_pegging = [r.game.board.get_score(p) for p in r.game.players]
                                 break
                 
@@ -447,7 +451,7 @@ class ResumableRound:
             self.hands_were_scored = True
         
         if self.phase == 'scoring':
-            logger.info(f"[SCORING PHASE] Counting hands. Non-dealer ({r.nondealer.name}) counts first.")
+            logger.info(self._log(f"[SCORING PHASE] Counting hands. Non-dealer ({r.nondealer.name}) counts first."))
             
             # Score each phase separately to track win reason
             # Continue scoring all phases even if someone reaches 121
@@ -459,7 +463,7 @@ class ResumableRound:
                 self.game_winner = winner
                 scores = r.game.board.get_scores()
                 self.win_reason = f"{winner.name} won by counting their hand (non-dealer)!"
-                logger.info(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                logger.info(self._log(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
             
             # Dealer's hand
             winner = r.score_dealer_hand()
@@ -467,7 +471,7 @@ class ResumableRound:
                 self.game_winner = winner
                 scores = r.game.board.get_scores()
                 self.win_reason = f"{winner.name} won by counting their hand (dealer)!"
-                logger.info(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                logger.info(self._log(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
             
             # Crib
             winner = r.score_crib()
@@ -475,9 +479,9 @@ class ResumableRound:
                 self.game_winner = winner
                 scores = r.game.board.get_scores()
                 self.win_reason = f"{winner.name} won by counting the crib!"
-                logger.info(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}")
+                logger.info(self._log(f"[GAME OVER] {self.win_reason} Final scores: {r.game.players[0].name}={scores[0]}, {r.game.players[1].name}={scores[1]}"))
             
-            logger.info(f"[SCORING COMPLETE] Final scores: {r.game.board.get_scores()}")
+            logger.info(self._log(f"[SCORING COMPLETE] Final scores: {r.game.board.get_scores()}"))
             self.phase = 'complete'
     
     @property
@@ -559,7 +563,7 @@ def _format_play_event(description: str) -> str:
 class GameSession:
     """Manages a single game session with pause/resume capability."""
     
-    def __init__(self, game_id: str, opponent_type: str = "random", user_id: Optional[str] = None):
+    def __init__(self, game_id: str, opponent_type: str = "random", user_id: Optional[str] = None, game_seed: Optional[int] = None):
         self.game_id = game_id
         self.opponent_type = opponent_type
         self.user_id = user_id  # Track user for match statistics
@@ -567,7 +571,8 @@ class GameSession:
         strategy = get_opponent_strategy(opponent_type)
         self.computer = StrategyPlayer("computer", strategy)
         # Generate a seed for the game for reproducibility
-        self.game_seed = random.randint(0, 2**32 - 1)
+        self.game_seed = int(game_seed) if game_seed is not None else random.randint(0, 2**32 - 1)
+        self._session_rng = random.Random(self.game_seed)
         # Don't copy players so we can modify their state (pending_selection)
         self.game = CribbageGame(players=[self.human, self.computer], copy_players=False, seed=self.game_seed, fast_mode=False)
         self.current_round: Optional[ResumableRound] = None
@@ -576,7 +581,7 @@ class GameSession:
         self.last_cards: List[Card] = []
         self.last_n_cards: int = 0
         self.game_over: bool = False
-        self.round_num: int = random.randint(0, 1)  # Random initial dealer
+        self.round_num: int = self._session_rng.randint(0, 1)  # Deterministic initial dealer for seeded games
         self.match_recorded: bool = False  # Track if we've recorded stats
         # One-time overrides for next new round
         self.next_dealer_override: Optional[BasePlayer] = None
@@ -609,7 +614,7 @@ class GameSession:
         self.win_reason: Optional[str] = None  # Track how the game was won
         self.game_stats: Optional[Dict[str, Any]] = None  # Match stats for UI/DB
         
-        logger.info(f"[NEW GAME] Game {game_id} started. Opponent: {opponent_type}, Seed: {self.game_seed}")
+        logger.info(f"[GAME {self.game_id}] [NEW GAME] Started. Opponent: {opponent_type}, Seed: {self.game_seed}")
         
     def get_state(self) -> GameStateResponse:
         """Get current game state."""
@@ -687,6 +692,7 @@ class GameSession:
 
         game_state_response = GameStateResponse(
             game_id=self.game_id,
+            game_seed=self.game_seed,
             action_required=action_required,
             message=self.message,
             your_hand=your_hand,
@@ -718,8 +724,8 @@ class GameSession:
             self.next_dealer_override = None
         else:
             dealer = self.game.players[self.round_num % len(self.game.players)]
-        logger.info(f"[NEW ROUND] Round {self.round_num + 1}. Dealer: {dealer.name}. Scores: {self.game.board.get_scores()}")
-        self.current_round = ResumableRound(game=self.game, dealer=dealer)
+        logger.info(f"[GAME {self.game_id}] [NEW ROUND] Round {self.round_num + 1}. Dealer: {dealer.name}. Scores: {self.game.board.get_scores()}")
+        self.current_round = ResumableRound(game=self.game, dealer=dealer, game_id=self.game_id)
         if self.next_round_overrides:
             self.current_round.overrides = self.next_round_overrides
             self.next_round_overrides = {}
@@ -914,7 +920,7 @@ class GameSession:
                         self.win_reason = self.current_round.win_reason
                     else:
                         self.win_reason = f"{p.name} won by counting their hand/crib!"
-                    logger.info(f"[GAME PENDING END] {self.win_reason} Will show after round summary. Final: {self.game.board.get_scores()}")
+                    logger.info(f"[GAME {self.game_id}] [GAME PENDING END] {self.win_reason} Will show after round summary. Final: {self.game.board.get_scores()}")
                     break
             
             # Always pause to show round summary first (even if game is ending)
@@ -970,7 +976,7 @@ class GameSession:
                     if not self.win_reason:
                         self.win_reason = f"{p.name} won!"
                     self.message = f"Game over! {self.win_reason}"
-                    logger.info(f"[GAME OVER] {self.message} Final: {self.game.board.get_scores()}")
+                    logger.info(f"[GAME {self.game_id}] [GAME OVER] {self.message} Final: {self.game.board.get_scores()}")
                     
                     # Record match result (only if not already recorded)
                     if not self.match_recorded:
@@ -1032,6 +1038,7 @@ class CreateGameRequest(BaseModel):
     opponent_type: Optional[str] = "random"  # "random", "greedy", "defensive"
     user_id: Optional[str] = None  # Optional user ID for match statistics
     initial_scores: Optional[dict] = None  # {"human": 115, "computer": 115} for testing end game
+    seed: Optional[int] = None
     # Future: explicit card lists like ["ace-hearts", "two-spades"], not used yet
     human_cards: Optional[List[str]] = None
     computer_cards: Optional[List[str]] = None
@@ -1136,7 +1143,8 @@ def create_game(req: Optional[CreateGameRequest] = None) -> GameStateResponse:
         if req.user_id:
             user_id = req.user_id
     
-    session = GameSession(game_id, opponent_type=opponent_type, user_id=user_id)
+    session_seed = req.seed if req else None
+    session = GameSession(game_id, opponent_type=opponent_type, user_id=user_id, game_seed=session_seed)
 
     # Set initial scores if specified
     if req and req.initial_scores:
@@ -1264,5 +1272,6 @@ def set_ads_entitlement(user_id: str, req: SetAdEntitlementRequest):
     if not ok:
         raise HTTPException(status_code=500, detail="Failed to update ad entitlement")
     return get_ad_entitlement(user_id)
+
 
 
